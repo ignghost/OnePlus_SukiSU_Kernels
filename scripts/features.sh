@@ -54,7 +54,27 @@ has_symbol() {
 # SukiSU/SUSFS source integration must happen before feature detection.
 if [[ "$S" == enable ]]; then
   echo "[+] Setting up SukiSU..."
-  curl -LSs "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" | bash -s builtin
+  # The upstream setup.sh currently clones through a custom TLS endpoint
+  # (git.zako.shirkneko.top:20004). GitHub hosts the same SukiSU-Ultra
+  # repository and is reachable through the standard GitHub HTTPS endpoint.
+  # Rewrite the upstream clone URL for both fresh clones and existing remotes.
+  SUKISU_GITHUB_URL="https://github.com/SukiSU-Ultra/SukiSU-Ultra.git"
+  SUKISU_MIRROR_URL="https://git.zako.shirkneko.top:20004/shirkneko/SukiSU"
+  git config --global "url.${SUKISU_GITHUB_URL}.insteadOf" "$SUKISU_MIRROR_URL"
+
+  curl --fail --location --silent --show-error \
+    "https://raw.githubusercontent.com/SukiSU-Ultra/SukiSU-Ultra/main/kernel/setup.sh" \
+    | bash -s builtin
+
+  # Do not allow a failed clone/setup to silently fall back to another KSU tree.
+  if [[ ! -d KernelSU/.git ]] || [[ ! -d KernelSU/kernel ]]; then
+    echo "ERROR: SukiSU setup did not produce KernelSU/kernel; refusing to continue." >&2
+    exit 1
+  fi
+  git -C KernelSU remote set-url origin "$SUKISU_GITHUB_URL"
+  git -C KernelSU fetch --no-tags origin builtin
+  git -C KernelSU checkout -B builtin origin/builtin
+  echo "[+] Verified SukiSU builtin source from GitHub."
 fi
 
 # SukiSU source integration can add Kconfig files after setup.
