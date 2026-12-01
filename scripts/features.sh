@@ -25,8 +25,15 @@ OUT="${CONFIG_ROOT}/out"
 FRAGMENT_FILE="${CONFIG_ROOT}/arch/arm64/configs/oneplus_features_defconfig"
 FRAGMENT_LABEL="//common:oneplus_features_defconfig"
 
-# Kleaf/GKI verifies the base gki_defconfig with savedefconfig. Never edit that
-# file directly. Feature changes belong in a Kleaf defconfig fragment.
+# Kleaf/GKI verifies the base gki_defconfig with savedefconfig. Keep the
+# base defconfig in canonical savedefconfig form; feature changes belong in
+# the Kleaf fragment below.
+GKI_DEFCONFIG="${CONFIG_ROOT}/arch/arm64/configs/gki_defconfig"
+if [[ -f "$GKI_DEFCONFIG" ]] && grep -qx 'CONFIG_KALLSYMS_ALL=y' "$GKI_DEFCONFIG"; then
+  echo "[+] Normalizing redundant CONFIG_KALLSYMS_ALL=y in gki_defconfig"
+  sed -i '/^CONFIG_KALLSYMS_ALL=y$/d' "$GKI_DEFCONFIG"
+fi
+
 mkdir -p "$(dirname "$FRAGMENT_FILE")"
 : > "$FRAGMENT_FILE"
 
@@ -200,6 +207,9 @@ if [[ -L "KernelSU/kernel/kernel" ]]; then
   rm -f "KernelSU/kernel/kernel"
 fi
 
-if find . -type l -print0 | xargs -0 -r -n1 readlink | grep -qE '(^|/)KernelSU/kernel/?$'; then
+# Do not use grep -q here: it may exit as soon as it finds a match,
+# closing the pipe while readlink is still writing and producing harmless
+# but noisy 'write error: Broken pipe' messages. Let grep consume all input.
+if find . -type l -print0 | xargs -0 -r -n1 readlink | grep -E '(^|/)KernelSU/kernel/?$' >/dev/null; then
   echo "[+] KernelSU symlink audit completed."
 fi
