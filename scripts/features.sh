@@ -110,27 +110,29 @@ else
   echo "KPM=disabled" >> "$GITHUB_ENV"
 fi
 
-# Native BBR only. Auto Detect enables it when the selected kernel exposes it.
-if grep -RqsE '^[[:space:]]*config[[:space:]]+TCP_CONG_BBR([[:space:]]|$)' \
-    "$CONFIG_ROOT/net" 2>/dev/null; then
+# Native BBR only. Detect symbols from Kconfig declarations, not arbitrary
+# source-code references: a text match in net/*.c does not make a Kconfig
+# symbol available to Kleaf and can create a fragment that Kconfig drops.
+if has_symbol CONFIG_TCP_CONG_BBR; then
   case "$B" in
     enable|auto)
       add_cfg CONFIG_TCP_CONG_BBR y
-      if grep -RqsE '^[[:space:]]*config[[:space:]]+DEFAULT_BBR([[:space:]]|$)' "$CONFIG_ROOT" 2>/dev/null; then
+      if has_symbol CONFIG_DEFAULT_BBR; then
         add_cfg CONFIG_DEFAULT_BBR y
       fi
       echo "BBR=enabled" >> "$GITHUB_ENV" ;;
     disable)
       add_cfg CONFIG_TCP_CONG_BBR n
-      if grep -RqsE '^[[:space:]]*config[[:space:]]+DEFAULT_BBR([[:space:]]|$)' "$CONFIG_ROOT" 2>/dev/null; then
+      if has_symbol CONFIG_DEFAULT_BBR; then
         add_cfg CONFIG_DEFAULT_BBR n
       fi
       echo "BBR=disabled" >> "$GITHUB_ENV" ;;
   esac
 elif [[ "$B" == enable ]]; then
-  echo "BBR was explicitly enabled but the kernel has no native BBR Kconfig." >&2
+  echo "BBR was explicitly enabled but CONFIG_TCP_CONG_BBR is not declared in this kernel's Kconfig." >&2
   exit 1
 else
+  echo "[i] Native BBR Kconfig symbol not found; skipping."
   echo "BBR=disabled" >> "$GITHUB_ENV"
 fi
 
