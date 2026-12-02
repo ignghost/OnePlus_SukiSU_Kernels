@@ -272,6 +272,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ARTIFACT_NAME }}
-          path: out/${{ env.ARTIFACT_NAME }}
+          path: out/${{ env.ARTIFACT_NAME }}/${{ env.ARTIFACT_NAME }}.zip
           if-no-files-found: error
           retention-days: 14
