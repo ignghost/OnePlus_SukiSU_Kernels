@@ -267,3 +267,23 @@ elif [[ "$BUILD_SYSTEM" == buildsh ]]; then
     exit 1
   fi
 fi
+
+# A successful Bazel target is not sufficient for a flashable build: the
+# configured dist directory must contain the exact ARM64 Image consumed by
+# package.sh. Fail here rather than publishing an installer without a kernel.
+if [[ "$BUILD_SYSTEM" == bazel ]]; then
+  BUILT_IMAGE="$PWD/out/dist/Image"
+  if [[ ! -s "$BUILT_IMAGE" ]]; then
+    echo "ERROR: Bazel completed without producing $BUILT_IMAGE" >&2
+    echo "Available dist outputs:" >&2
+    find "$PWD/out/dist" -maxdepth 2 -type f -printf '%P (%s bytes)\n' 2>/dev/null | sort >&2 || true
+    exit 1
+  fi
+  IMAGE_MAGIC="$(od -An -tx1 -j56 -N4 "$BUILT_IMAGE" | tr -d ' \n')"
+  if [[ "$IMAGE_MAGIC" != "41524d64" ]]; then
+    echo "ERROR: $BUILT_IMAGE is not a valid ARM64 Image (header magic=$IMAGE_MAGIC)" >&2
+    exit 1
+  fi
+  echo "[+] Verified flashable ARM64 kernel Image: $BUILT_IMAGE ($(stat -c%s "$BUILT_IMAGE") bytes)"
+fi
+
