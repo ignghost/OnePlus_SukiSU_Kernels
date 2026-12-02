@@ -123,15 +123,89 @@ if [[ "$S" == enable ]]; then
   git -C KernelSU branch -f main origin/main
   git -C KernelSU checkout -B builtin origin/builtin
 
-  # The current official builtin branch does not expose a KSU_VERSION
-  # assignment in its kernel Kbuild/Makefile files. Do not patch a guessed
-  # location or fail setup while searching for a variable that is not there.
-  # Version alignment must be handled by the source's supported override
-  # mechanism (if present), not by rewriting an unrelated Makefile.
-  echo "[+] SukiSU-Nova builtin source integrated; leaving upstream version metadata untouched."
+  # The version definition is not guaranteed to live in kernel/Makefile.
+  # Recent KernelSU trees commonly keep it in kernel/Kbuild, so locate the
+  # actual assignment instead of assuming a particular filename.
+  python3 - KernelSU/kernel <<'PY_PATCH_KSU_VERSION'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+if not root.is_dir():
+    raise SystemExit(f"ERROR: SukiSU kernel source directory not found: {root}")
+
+files = sorted(
+    p for p in root.rglob('*')
+    if p.is_file() and p.name in {'Kbuild', 'Makefile'}
+)
+assignment = re.compile(r'(?m)^([ \t]*)KSU_VERSION[ \t]*:?=[ \t]*(.*)$')
+found = []
+for path in files:
+    try:
+        text = path.read_text(errors='replace')
+    except OSError:
+        continue
+    for match in assignment.finditer(text):
+        found.append((path, text, match))
+
+if not found:
+    diagnostic = []
+    for path in files:
+        try:
+            for n, line in enumerate(path.read_text(errors='replace').splitlines(), 1):
+                if 'KSU_VERSION' in line or 'DKSU_VERSION' in line:
+                    diagnostic.append(f"{path}:{n}: {line}")
+        except OSError:
+            pass
+    raise SystemExit(
+        "ERROR: No KSU_VERSION assignment was found in SukiSU's Kbuild/Makefile files.\n"
+        + ("\n".join(diagnostic) if diagnostic else "No KSU_VERSION references found either.")
+    )
+
+# Prefer Kbuild over Makefile: kernel build metadata is normally defined there.
+found.sort(key=lambda item: (0 if item[0].name == 'Kbuild' else 1, str(item[0])))
+path, content, match = found[0]
+rhs = match.group(2)
+
+# Preserve the upstream numeric base/offset where they are defined. The
+# official source may use either VERSION_BASE/VERSION_OFFSET or inline them.
+all_text = "\n".join(
+    p.read_text(errors='replace') for p in files
+)
+base_match = re.search(r'(?m)^\s*VERSION_BASE\s*:?=\s*(\d+)', all_text)
+offset_match = re.search(r'(?m)^\s*VERSION_OFFSET\s*:?=\s*(\d+)', all_text)
+if base_match and offset_match:
+    base, offset, op = base_match.group(1), offset_match.group(1), '-'
+else:
+    expr = re.search(r'expr\s+(\d+)\s*\+.*?([+-])\s*(\d+)', rhs)
+    if expr:
+        base, op, offset = expr.groups()
+    else:
+        expr = re.search(r'expr\s+(\d+)\s*\+', rhs)
+        if expr:
+            base, op, offset = expr.group(1), '+', '0'
+        else:
+            raise SystemExit(
+                f"ERROR: Found KSU_VERSION in {path}, but cannot safely identify its upstream base/offset: {rhs}"
+            )
+
+# main is fetched at full depth earlier in this script. $(src) points at
+# KernelSU/kernel, so its parent is the repository root.
+count_expr = '$(shell git -C $(src)/.. rev-list --count main 2>/dev/null)'
+new_rhs = f'$(shell expr {base} + {count_expr} {op} {offset})'
+replacement = match.group(1) + 'KSU_VERSION := ' + new_rhs
+content = content[:match.start()] + replacement + content[match.end():]
+path.write_text(content)
+print(f"[+] Patched {path} KSU_VERSION resolver to use the fetched full main-branch history.")
+print(f"[+] Dynamic version formula: {base} + main-branch commit count {op} {offset}")
+PY_PATCH_KSU_VERSION
+
+  KSU_COMMIT_COUNT="$(git -C KernelSU rev-list --count main)"
   echo "[+] SukiSU-Nova source remote: $SUKISU_ACTIVE_REPO_URL"
-  echo "[+] SukiSU-Nova builtin commit: $(git -C KernelSU rev-parse --short HEAD)"
-  echo "[+] SukiSU-Nova main branch commit count: $(git -C KernelSU rev-list --count main)"
+  echo "[+] SukiSU-Nova source commit: $(git -C KernelSU rev-parse --short HEAD) (builtin)"
+  echo "[+] SukiSU-Nova main branch commit count: $KSU_COMMIT_COUNT"
+  echo "[+] KSU_VERSION will be calculated by the actual Kbuild/Makefile assignment."
 
 fi
 
