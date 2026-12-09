@@ -74,7 +74,7 @@ p.write_text(s.replace(old, new))
 PY_AK3_REPACK_DIAGNOSTICS
 
 cat > "$AK3_STAGE/anykernel.sh" <<'AK3'
-### OnePlus 13R / giulia - SukiSU kernel installer
+### OnePlus 13R / pineapple - SukiSU kernel installer
 properties() { '
 kernel.string=OnePlus 13R SukiSU Kernel
 do.devicecheck=1
@@ -82,13 +82,13 @@ do.modules=0
 do.systemless=1
 do.cleanup=1
 do.cleanuponabort=0
-device.name1=giulia
+device.name1=pineapple
 device.name2=CPH2691
 device.name3=CPH2647
 device.name4=CPH2645
 device.name5=OnePlus13R
 device.name6=OP13R
-device.name7=PKG110
+device.name7=CPH2691IN
 '; }
 
 # OnePlus 13R is an A/B device. AnyKernel3 resolves the active slot suffix.
@@ -126,7 +126,7 @@ replacement = '''do_devicecheck() {
 local match testname value prop normalized_value normalized_name identity_props aliases;
 ui_print "Checking OnePlus 13R identity...";
 identity_props="ro.product.device ro.build.product ro.product.vendor.device ro.vendor.product.device ro.product.odm.device ro.odm.product.device ro.product.system.device ro.system.product.device ro.product.product.device ro.boot.product.device ro.product.model ro.vendor.product.model ro.product.name ro.vendor.product.name ro.product.marketname ro.vendor.oplus.market.name ro.oplus.market.name";
-aliases="giulia CPH2691 CPH2647 CPH2645 OnePlus13R OP13R PKG110";
+aliases="pineapple CPH2691 CPH2691IN CPH2647 CPH2645 OnePlus13R OP13R";
 for prop in $identity_props; do
   value=$(getprop "$prop" 2>/dev/null);
   [ -n "$value" ] || continue;
@@ -227,7 +227,7 @@ readelf -h "$AK3_STAGE/tools/busybox" | grep -q 'Machine:.*AArch64'
 FLASHABLE_ZIP="$OUT_DIR/${ARTIFACT_NAME}.zip"
 (
   cd "$AK3_STAGE"
-  zip -X -r9 "$FLASHABLE_ZIP" * -x '.git/*' 'README.md' '*placeholder'
+  find . -mindepth 1 -maxdepth 1 ! -name .git ! -name README.md ! -name '*placeholder' -print0 | xargs -0 zip -X -r9 "$FLASHABLE_ZIP"
 )
 unzip -t "$FLASHABLE_ZIP" >/dev/null
 python3 - "$FLASHABLE_ZIP" <<'PYZIPCHECK'
@@ -258,4 +258,4 @@ sha256sum "$FLASHABLE_ZIP" > "$OUT_DIR/SHA256SUMS"
 echo "[+] Flashable ZIP: $FLASHABLE_ZIP"
 echo "[+] Kernel Image: $(stat -c%s "$STAGED_IMAGE") bytes; ARM64 Image header verified"
 echo "[+] BusyBox: $BB_SOURCE (static AArch64)"
-echo "[+] AnyKernel3 device check: giulia (OnePlus 13R); target: active boot slot"
+echo "[+] AnyKernel3 device check: pineapple (OnePlus 13R); target: active boot slot"
