@@ -46,35 +46,25 @@ IMAGE_MAGIC="$(od -An -tx1 -j56 -N4 "$STAGED_IMAGE" | tr -d ' \n')"
   exit 1
 }
 
-# Get the upstream AnyKernel3 installer, but replace its example-device script.
+# Get upstream AnyKernel3; retain its bundled ELF magiskboot and replace installer config.
 git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git "$AK3_STAGE"
 rm -rf "$AK3_STAGE/.git"
 [[ -f "$AK3_STAGE/anykernel.sh" && -f "$AK3_STAGE/META-INF/com/google/android/update-binary" && -f "$AK3_STAGE/tools/ak3-core.sh" ]] || {
   echo "ERROR: upstream AnyKernel3 checkout is incomplete" >&2
   exit 1
 }
-# Surface magiskboot's actual repack error in recovery UI instead of only
-# AnyKernel3's generic abort.
-python3 - "$AK3_STAGE/tools/ak3-core.sh" <<'PY_AK3_REPACK_DIAGNOSTICS'
-from pathlib import Path
-import sys
-p = Path(sys.argv[1])
-s = p.read_text()
-old = "    magiskboot repack $nocompflag $BOOTIMG $AKHOME/boot-new.img;"
-new = """    magiskboot repack $nocompflag $BOOTIMG $AKHOME/boot-new.img > $AKHOME/magiskboot-repack.log 2>&1;
-    repack_status=$?;
-    if [ "$repack_status" != 0 ]; then
-      ui_print "magiskboot repack exit=$repack_status";
-      while IFS= read -r repack_line; do ui_print "$repack_line"; done < $AKHOME/magiskboot-repack.log;
-    fi;
-    [ "$repack_status" = 0 ];"""
-if s.count(old) != 1:
-    raise SystemExit(f"ERROR: expected one AnyKernel3 repack command, found {s.count(old)}")
-p.write_text(s.replace(old, new))
-PY_AK3_REPACK_DIAGNOSTICS
-
+# Keep upstream magiskboot intact: never rewrite/replace it with a shell/text
+# payload. Validate it before packaging so malformed helper binaries fail in CI.
+MAGISKBOOT="$AK3_STAGE/tools/magiskboot"
+[[ -s "$MAGISKBOOT" ]] || { echo "ERROR: upstream AnyKernel3 magiskboot is missing" >&2; exit 1; }
+readelf -h "$MAGISKBOOT" >/dev/null 2>&1 || {
+  echo "ERROR: AnyKernel3 tools/magiskboot is not a valid ELF executable." >&2
+  file "$MAGISKBOOT" >&2 || true
+  exit 1
+}
+chmod 0755 "$MAGISKBOOT"
 cat > "$AK3_STAGE/anykernel.sh" <<'AK3'
-### OnePlus 13R / pineapple - SukiSU kernel installer
+### OnePlus 13R / giulia - SukiSU kernel installer
 properties() { '
 kernel.string=OnePlus 13R SukiSU Kernel
 do.devicecheck=1
@@ -82,13 +72,13 @@ do.modules=0
 do.systemless=1
 do.cleanup=1
 do.cleanuponabort=0
-device.name1=pineapple
+device.name1=giulia
 device.name2=CPH2691
 device.name3=CPH2647
 device.name4=CPH2645
 device.name5=OnePlus13R
 device.name6=OP13R
-device.name7=CPH2691IN
+device.name7=PKG110
 '; }
 
 # OnePlus 13R is an A/B device. AnyKernel3 resolves the active slot suffix.
@@ -126,7 +116,7 @@ replacement = '''do_devicecheck() {
 local match testname value prop normalized_value normalized_name identity_props aliases;
 ui_print "Checking OnePlus 13R identity...";
 identity_props="ro.product.device ro.build.product ro.product.vendor.device ro.vendor.product.device ro.product.odm.device ro.odm.product.device ro.product.system.device ro.system.product.device ro.product.product.device ro.boot.product.device ro.product.model ro.vendor.product.model ro.product.name ro.vendor.product.name ro.product.marketname ro.vendor.oplus.market.name ro.oplus.market.name";
-aliases="pineapple CPH2691 CPH2691IN CPH2647 CPH2645 OnePlus13R OP13R";
+aliases="giulia CPH2691 CPH2647 CPH2645 OnePlus13R OP13R PKG110";
 for prop in $identity_props; do
   value=$(getprop "$prop" 2>/dev/null);
   [ -n "$value" ] || continue;
@@ -227,7 +217,7 @@ readelf -h "$AK3_STAGE/tools/busybox" | grep -q 'Machine:.*AArch64'
 FLASHABLE_ZIP="$OUT_DIR/${ARTIFACT_NAME}.zip"
 (
   cd "$AK3_STAGE"
-  find . -mindepth 1 -maxdepth 1 ! -name .git ! -name README.md ! -name '*placeholder' -print0 | xargs -0 zip -X -r9 "$FLASHABLE_ZIP"
+  zip -X -r9 "$FLASHABLE_ZIP" * -x '.git/*' 'README.md' '*placeholder'
 )
 unzip -t "$FLASHABLE_ZIP" >/dev/null
 python3 - "$FLASHABLE_ZIP" <<'PYZIPCHECK'
@@ -258,4 +248,4 @@ sha256sum "$FLASHABLE_ZIP" > "$OUT_DIR/SHA256SUMS"
 echo "[+] Flashable ZIP: $FLASHABLE_ZIP"
 echo "[+] Kernel Image: $(stat -c%s "$STAGED_IMAGE") bytes; ARM64 Image header verified"
 echo "[+] BusyBox: $BB_SOURCE (static AArch64)"
-echo "[+] AnyKernel3 device check: pineapple (OnePlus 13R); target: active boot slot"
+echo "[+] AnyKernel3 device check: giulia (OnePlus 13R); target: active boot slot"
